@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Голосование на складе</title>
+    <style>
+        body { font-family: Arial, sans-serif; background: #f4f6f9; margin: 0; padding: 20px; text-align: center; }
+        .container { max-width: 600px; background: white; padding: 30px; margin: 0 auto; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        h1 { color: #333; margin-bottom: 25px; font-size: 24px; }
+        input { width: 80%; padding: 15px; font-size: 18px; border: 2px solid #ddd; border-radius: 8px; margin-bottom: 20px; text-align: center; }
+        input:focus { border-color: #007bff; outline: none; }
+        
+        /* Кнопки и карточки */
+        .btn { background: #007bff; color: white; border: none; padding: 15px 30px; font-size: 18px; border-radius: 8px; cursor: pointer; width: 85%; }
+        .btn:hover { background: #0056b3; }
+        
+        .vote-btn { background: #28a745; display: flex; align-items: center; justify-content: flex-start; padding: 10px 20px; margin: 0 auto 12px auto; width: 90%; text-align: left; border: none; color: white; font-size: 18px; font-weight: bold; border-radius: 8px; cursor: pointer; }
+        .vote-btn:hover { background: #218838; }
+        
+        /* Стили для фото */
+        .avatar { width: 50px; height: 50px; border-radius: 50%; object-fit: cover; margin-right: 15px; border: 2px solid white; background: #ddd; }
+        .leader-avatar { width: 45px; height: 45px; border-radius: 50%; object-fit: cover; margin-right: 15px; border: 2px solid #ccc; background: #ddd; }
+
+        /* Таблица лидеров */
+        .leaderboard { margin-top: 35px; text-align: left; }
+        .leader-item { display: flex; align-items: center; justify-content: space-between; padding: 12px 15px; margin-bottom: 10px; background: #f8f9fa; border-left: 5px solid #28a745; border-radius: 6px; font-size: 18px; font-weight: bold; }
+        .leader-item:first-child { background: #ffe066; border-left-color: #ffc107; font-size: 22px; }
+        .leader-info { display: flex; align-items: center; }
+        
+        .hidden { display: none; }
+        .message { font-size: 20px; color: #dc3545; font-weight: bold; margin-bottom: 20px; }
+        .success { color: #28a745; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <!-- Шаг 1: Авторизация по ID -->
+    <div id="auth-step">
+        <h1>Голосование за лучшего Старшего участка</h1>
+        <input type="text" id="worker-id" placeholder="Введите ваш ID (табельный номер)" inputmode="numeric">
+        <button class="btn" onclick="checkAuth()">Далее</button>
+        <p id="error-msg" class="message hidden"></p>
+    </div>
+
+    <!-- Шаг 2: Выбор старшего -->
+    <div id="vote-step" class="hidden">
+        <h1>Выберите старшего участка</h1>
+        <p style="color: #666; margin-bottom: 20px;">Ваш ID подтвержден. Нажмите на нужного кандидата:</p>
+        <div id="candidates-list"></div>
+    </div>
+
+    <!-- Шаг 3: Экран успеха -->
+    <div id="success-step" class="hidden">
+        <h1 class="message success">Голос принят! Спасибо.</h1>
+        <p>Экран обновится через 3 секунды...</p>
+    </div>
+
+    <!-- Таблица лидеров -->
+    <div class="leaderboard">
+        <h2>Рейтинг старших (в реальном времени)</h2>
+        <div id="board-rows"></div>
+    </div>
+</div>
+
+<script>
+    // 1. СПИСОК СТАРШИХ С ФОТОГРАФИЯМИ
+    // Пропишите точные имена файлов картинок в поле photo (например: "ivanov.jpg")
+    let supervisors = [
+        { id: 1, name: "Гарбузов Игорь", photo: "garbus.jpg", votes: 0 },
+        { id: 2, name: "Петров Петр", photo: "petrov.jpg", votes: 0 },
+        { id: 3, name: "Сидоров Сидор", photo: "sidorov.jpg", votes: 0 },
+        { id: 4, name: "Алексеев Алексей", photo: "alekseev.jpg", votes: 0 }
+    ];
+
+    // Инициализация базы данных в браузере
+    if (!localStorage.getItem('supervisors')) {
+        localStorage.setItem('supervisors', JSON.stringify(supervisors));
+        localStorage.setItem('votedUsers', JSON.stringify([]));
+    } else {
+        // Синхронизируем имена картинок на случай, если вы их обновили в коде
+        let savedData = JSON.parse(localStorage.getItem('supervisors'));
+        supervisors = supervisors.map(sup => {
+            let found = savedData.find(s => s.id === sup.id);
+            if (found) sup.votes = found.votes;
+            return sup;
+        });
+        localStorage.setItem('supervisors', JSON.stringify(supervisors));
+    }
+
+    let currentWorkerId = "";
+
+    function checkAuth() {
+        const idInput = document.getElementById('worker-id');
+        const errorMsg = document.getElementById('error-msg');
+        currentWorkerId = idInput.value.trim();
+
+        if (currentWorkerId === "") {
+            showError("Пожалуйста, введите ваш ID");
+            return;
+        }
+
+        let votedUsers = JSON.parse(localStorage.getItem('votedUsers'));
+        
+        if (votedUsers.includes(currentWorkerId)) {
+            showError("Ошибка! Вы уже голосовали.");
+            idInput.value = "";
+            return;
+        }
+
+        errorMsg.classList.add('hidden');
+        document.getElementById('auth-step').classList.add('hidden');
+        document.getElementById('vote-step').classList.remove('hidden');
+        renderCandidates();
+    }
+
+    function showError(text) {
+        const errorMsg = document.getElementById('error-msg');
+        errorMsg.innerText = text;
+        errorMsg.classList.remove('hidden');
+    }
+
+    // Отрисовка кандидатов с фото для голосования
+    function renderCandidates() {
+        const listDiv = document.getElementById('candidates-list');
+        listDiv.innerHTML = "";
+        let data = JSON.parse(localStorage.getItem('supervisors'));
+
+        data.forEach(sup => {
+            const btn = document.createElement('button');
+            btn.className = "vote-btn";
+            btn.innerHTML = `<img src="${sup.photo}" class="avatar" onerror="this.src='https://placehold.co'"> <span>${sup.name}</span>`;
+            btn.onclick = () => castVote(sup.id);
+            listDiv.appendChild(btn);
+        });
+    }
+
+    function castVote(supId) {
+        let data = JSON.parse(localStorage.getItem('supervisors'));
+        let votedUsers = JSON.parse(localStorage.getItem('votedUsers'));
+
+        data = data.map(sup => {
+            if (sup.id === supId) sup.votes += 1;
+            return sup;
+        });
+
+        votedUsers.push(currentWorkerId);
+
+        localStorage.setItem('supervisors', JSON.stringify(data));
+        localStorage.setItem('votedUsers', JSON.stringify(votedUsers));
+
+        document.getElementById('vote-step').classList.add('hidden');
+        document.getElementById('success-step').classList.remove('hidden');
+        updateLeaderboard();
+
+        setTimeout(() => {
+            document.getElementById('worker-id').value = "";
+            document.getElementById('success-step').classList.add('hidden');
+            document.getElementById('auth-step').classList.remove('hidden');
+        }, 3000);
+    }
+
+    // Отрисовка таблицы лидеров с фото
+    function updateLeaderboard() {
+        const board = document.getElementById('board-rows');
+        board.innerHTML = "";
+        let data = JSON.parse(localStorage.getItem('supervisors'));
+
+        data.sort((a, b) => b.votes - a.votes);
+
+        data.forEach((sup, index) => {
+            const row = document.createElement('div');
+            row.className = "leader-item";
+            const prefix = index === 0 ? "👑 " : `${index + 1}. `;
+            
+            row.innerHTML = `
+                <div class="leader-info">
+                    <span style="margin-right: 10px;">${prefix}</span>
+                    <img src="${sup.photo}" class="leader-avatar" onerror="this.src='https://placehold.co'">
+                    <span>${sup.name}</span>
+                </div>
+                <span>Голосов: ${sup.votes}</span>
+            `;
+            board.appendChild(row);
+        });
+    }
+
+    updateLeaderboard();
+</script>
+
+</body>
+</html>
